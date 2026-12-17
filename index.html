@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>abhi ka claude</title>
+<style>
+:root{--bg:#f5f6f8;--card:#fff;--ink:#1c2230;--mute:#667085;--line:#e3e6ec;--accent:#2457d6;--warn:#b42318;
+--c1:#2457d6;--c2:#0e9384;--c3:#d9822b;--c4:#8a4fd6;--c5:#c8374f;--c6:#3b9a3b;--c7:#8892a6;}
+@media (prefers-color-scheme:dark){:root{--bg:#12151c;--card:#1b2030;--ink:#e8ebf2;--mute:#9aa3b5;--line:#2c3348;--accent:#6c93ff;--warn:#ff8a7a;
+--c1:#6c93ff;--c2:#3cc4b3;--c3:#f0a35a;--c4:#b58cf0;--c5:#ff7b90;--c6:#6cc66c;--c7:#8f99ae;}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.wrap{max-width:1200px;margin:0 auto;padding:16px}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:6px}
+h1{font-size:22px;margin:0;text-transform:none}
+.actions{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+button,select,input[type=date]{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:7px 10px}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff;cursor:pointer;font-weight:600}
+button.primary:disabled{opacity:.6}
+label.tick{display:flex;gap:6px;align-items:center;cursor:pointer}
+#status{color:var(--mute);font-size:12.5px;margin:2px 0 12px}
+#status.err{color:var(--warn)}
+.filters{display:flex;flex-wrap:wrap;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px}
+.filters div{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--mute)}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:12px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+.kpi .l{color:var(--mute);font-size:12.5px}.kpi .v{font-size:24px;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;min-width:0}
+.card h2{font-size:14px;margin:0 0 10px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.ch{position:relative;height:280px}
+.full{grid-column:1/-1}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{color:var(--mute);font-weight:600;position:sticky;top:0;background:var(--card)}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.scroll{max-height:360px;overflow:auto}
+.empty{color:var(--mute);padding:20px;text-align:center}
+@media(max-width:800px){.kpis{grid-template-columns:1fr 1fr}.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>abhi ka claude</h1>
+  <div class="actions">
+    <button class="primary" id="syncBtn">Sync from sheet</button>
+    <label class="tick"><input type="checkbox" id="auto"> Auto-update every 2 min</label>
+    <button id="fileBtn" title="Use this if Sync cannot reach Google">Load Excel/CSV file</button>
+    <input type="file" id="file" accept=".xlsx,.xls,.csv" hidden>
+  </div>
+</header>
+<div id="status">Starting…</div>
+
+<section class="filters">
+  <div>From date<input type="date" id="fFrom"></div>
+  <div>To date<input type="date" id="fTo"></div>
+  <div>Sector<select id="fSector"></select></div>
+  <div>Security<select id="fSec"></select></div>
+</section>
+
+<section class="kpis">
+  <div class="kpi"><div class="l">Total turnover (Rs Cr)</div><div class="v" id="k1">–</div></div>
+  <div class="kpi"><div class="l">Total traded volume (shares)</div><div class="v" id="k2">–</div></div>
+  <div class="kpi"><div class="l">Flagged security-days</div><div class="v" id="k3">–</div></div>
+  <div class="kpi"><div class="l">Number of securities</div><div class="v" id="k4">–</div></div>
+</section>
+
+<section class="grid">
+  <div class="card full"><h2>Daily turnover (Rs Cr)</h2><div class="ch"><canvas id="cTurn"></canvas></div></div>
+  <div class="card"><h2>Traded volume by sector (shares)</h2><div class="ch" id="barBox"><canvas id="cBar"></canvas></div></div>
+  <div class="card"><h2>Share of turnover by sector</h2><div class="ch"><canvas id="cPie"></canvas></div></div>
+  <div class="card full"><h2><span>Price and volume</span><select id="pvSec"></select></h2><div class="ch"><canvas id="cPV"></canvas></div></div>
+  <div class="card full"><h2>Flagged rows (Unusual_Activity_Flag = Yes)</h2><div class="scroll" id="flagBox"></div></div>
+</section>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+/* ====== SETTINGS: change these two lines if your sheet changes ====== */
+const SHEET_ID = '1Km22xgf0xyYMF8g_xRnBnRMm15EALWC5';
+const TAB = 'Daily_Market_Data';
+/* ==================================================================== */
+
+const $ = id => document.getElementById(id);
+const IN = n => Number(n).toLocaleString('en-IN', {maximumFractionDigits: 0});
+const IN2 = n => Number(n).toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const cssv = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const COLS = {date:'date', secid:'securityid', name:'securityname', sector:'sector', close:'closepriceinr',
+  chg:'pricechangepct', vol:'tradedvolumeshares', vrel:'volumevsreferenceavg', turn:'turnoverinrcr', flag:'unusualactivityflag'};
+let ALL = [], charts = {}, timer = null;
+
+function setStatus(t, err){ const s=$('status'); s.textContent=t; s.className = err ? 'err' : ''; }
+const num = v => { if (typeof v==='number') return v; const x=parseFloat(String(v).replace(/[,\s₹]/g,'')); return isNaN(x)?0:x; };
+function iso(y,m,d){ return y+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0'); }
+function parseDate(v){
+  if (v instanceof Date && !isNaN(v)) { const d=new Date(v.getTime()+12*3600e3); return iso(d.getUTCFullYear(),d.getUTCMonth()+1,d.getUTCDate()); }
+  if (typeof v==='number') { const d=new Date(Math.round((v-25569)*86400e3)); return iso(d.getUTCFullYear(),d.getUTCMonth()+1,d.getUTCDate()); }
+  const s=String(v).trim(); let m;
+  if ((m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) return iso(m[1],+m[2],+m[3]);
+  if ((m=s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})/))) return iso(m[3],+m[2],+m[1]);
+  const d=new Date(s+' 12:00'); return isNaN(d)?null:iso(d.getFullYear(),d.getMonth()+1,d.getDate());
+}
+const showDate = s => s ? s.split('-').reverse().join('-') : '';
+
+function loadWorkbook(data, type, label){
+  const wb = XLSX.read(data, {type, cellDates:true});
+  const sh = wb.Sheets[TAB] || wb.Sheets[wb.SheetNames[0]];
+  const json = XLSX.utils.sheet_to_json(sh, {defval:''});
+  if (!json.length) throw new Error('The sheet has no data rows.');
+  const keyMap = {}; Object.keys(json[0]).forEach(k => keyMap[k.toLowerCase().replace(/[^a-z0-9]/g,'')] = k);
+  const missing = Object.entries(COLS).filter(([,v]) => !(v in keyMap)).map(([,v]) => v);
+  if (missing.length) throw new Error('Missing columns: ' + missing.join(', '));
+  const g = (r,c) => r[keyMap[COLS[c]]];
+  const rows = [];
+  json.forEach(r => {
+    const d = parseDate(g(r,'date')); if (!d) return;
+    rows.push({date:d, id:String(g(r,'secid')), name:String(g(r,'name')), sector:String(g(r,'sector')),
+      close:num(g(r,'close')), chg:num(g(r,'chg')), vol:num(g(r,'vol')), vrel:num(g(r,'vrel')),
+      turn:num(g(r,'turn')), flag:String(g(r,'flag')).trim().toLowerCase()==='yes'});
+  });
+  if (!rows.length) throw new Error('No valid rows found (check the Date column).');
+  ALL = rows;
+  const ds = rows.map(r=>r.date).sort();
+  setStatus(`${label} · ${IN(rows.length)} rows read · ${showDate(ds[0])} to ${showDate(ds[ds.length-1])} · updated ${new Date().toLocaleTimeString('en-IN')}`);
+  initFilters(ds[0], ds[ds.length-1]); render();
+}
+
+async function sync(){
+  const b=$('syncBtn'); b.disabled=true; setStatus('Reading from Google Sheet…');
+  try{
+    const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(TAB)}&_=${Date.now()}`;
+    const res = await fetch(url); if(!res.ok) throw new Error('Google replied '+res.status);
+    const txt = await res.text(); if (txt.trim().startsWith('<')) throw new Error('Google asked for sign-in or the sheet is not shared');
+    const keepF=$('fFrom').value, keepT=$('fTo').value, keepS=$('fSector').value, keepC=$('fSec').value;
+    loadWorkbook(txt, 'string', 'Google Sheet');
+    restoreFilters(keepF,keepT,keepS,keepC);
+  }catch(e){
+    setStatus('Could not sync from Google (' + e.message + '). Use "Load Excel/CSV file" instead. '+(ALL.length?'Showing the data already loaded.':''), true);
+  }
+  b.disabled=false;
+}
+function restoreFilters(f,t,s,c){
+  const ds=ALL.map(r=>r.date).sort();
+  if (f && f>=ds[0] && f<=ds[ds.length-1]) $('fFrom').value=f;
+  if (t && t>=ds[0] && t<=ds[ds.length-1]) $('fTo').value=t;
+  if ([...$('fSector').options].some(o=>o.value===s)) $('fSector').value=s;
+  fillSecurities(); if ([...$('fSec').options].some(o=>o.value===c)) $('fSec').value=c;
+  render();
+}
+
+function opts(sel, items, first){
+  sel.innerHTML = (first?`<option value="">${first}</option>`:'') + items.map(([v,t])=>`<option value="${v.replace(/"/g,'&quot;')}">${t}</option>`).join('');
+}
+function initFilters(min,max){
+  $('fFrom').min=$('fTo').min=min; $('fFrom').max=$('fTo').max=max; $('fFrom').value=min; $('fTo').value=max;
+  opts($('fSector'), [...new Set(ALL.map(r=>r.sector))].sort().map(s=>[s,s]), 'All sectors');
+  fillSecurities();
+}
+function fillSecurities(){
+  const sec=$('fSector').value, m=new Map();
+  ALL.filter(r=>!sec||r.sector===sec).forEach(r=>m.set(r.id,r.name));
+  opts($('fSec'), [...m].sort((a,b)=>a[1].localeCompare(b[1])).map(([i,n])=>[i,n+' ('+i+')']), 'All securities');
+}
+function filtered(){
+  const f=$('fFrom').value,t=$('fTo').value,s=$('fSector').value,c=$('fSec').value;
+  return ALL.filter(r=>(!f||r.date>=f)&&(!t||r.date<=t)&&(!s||r.sector===s)&&(!c||r.id===c));
+}
+function sumBy(rows,key,val){ const m=new Map(); rows.forEach(r=>m.set(r[key],(m.get(r[key])||0)+r[val])); return m; }
+
+function draw(id, cfg){ if(charts[id]) charts[id].destroy(); charts[id]=new Chart($(id), cfg); }
+function render(){
+  if(!ALL.length) return;
+  const rows=filtered();
+  $('k1').textContent=IN2(rows.reduce((a,r)=>a+r.turn,0));
+  $('k2').textContent=IN(rows.reduce((a,r)=>a+r.vol,0));
+  $('k3').textContent=IN(rows.filter(r=>r.flag).length);
+  $('k4').textContent=IN(new Set(rows.map(r=>r.id)).size);
+
+  const ink=cssv('--mute'), grid=cssv('--line');
+  Chart.defaults.color=ink; Chart.defaults.borderColor=grid;
+  const base={responsive:true,maintainAspectRatio:false};
+  const nfmt=v=>Number(v).toLocaleString('en-IN');
+
+  // daily turnover
+  const td=[...sumBy(rows,'date','turn')].sort((a,b)=>a[0]<b[0]?-1:1);
+  draw('cTurn',{type:'line',data:{labels:td.map(x=>showDate(x[0])),datasets:[{label:'Turnover (Rs Cr)',data:td.map(x=>x[1]),borderColor:cssv('--c1'),backgroundColor:cssv('--c1'),pointRadius:td.length>60?0:3,tension:.2}]},
+    options:{...base,plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>'Rs '+IN2(c.parsed.y)+' Cr'}}},scales:{y:{ticks:{callback:nfmt}},x:{ticks:{maxTicksLimit:10}}}}});
+
+  // volume by sector (every label shown)
+  const vs=[...sumBy(rows,'sector','vol')].sort((a,b)=>b[1]-a[1]);
+  $('barBox').style.height=Math.max(280, vs.length*30+50)+'px';
+  draw('cBar',{type:'bar',data:{labels:vs.map(x=>x[0]),datasets:[{data:vs.map(x=>x[1]),backgroundColor:cssv('--c2')}]},
+    options:{...base,indexAxis:'y',plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>IN(c.parsed.x)+' shares'}}},
+      scales:{y:{ticks:{autoSkip:false}},x:{ticks:{callback:nfmt,maxTicksLimit:5}}}}});
+
+  // pie: top 6 + others
+  const ts=[...sumBy(rows,'sector','turn')].sort((a,b)=>b[1]-a[1]);
+  let pie=ts.slice(0,6); const oth=ts.slice(6).reduce((a,x)=>a+x[1],0); if(ts.length>6) pie.push(['Others',oth]);
+  const pc=['--c1','--c2','--c3','--c4','--c5','--c6','--c7'].map(cssv), tot=pie.reduce((a,x)=>a+x[1],0)||1;
+  draw('cPie',{type:'pie',data:{labels:pie.map(x=>x[0]),datasets:[{data:pie.map(x=>x[1]),backgroundColor:pc,borderColor:cssv('--card'),borderWidth:2}]},
+    options:{...base,plugins:{legend:{position:'right'},tooltip:{callbacks:{label:c=>`${c.label}: Rs ${IN2(c.parsed)} Cr (${(c.parsed/tot*100).toFixed(1)}%)`}}}}});
+
+  // price & volume for chosen security
+  const m=new Map(); rows.forEach(r=>m.set(r.id,r.name));
+  const prev=$('pvSec').value, list=[...m].sort((a,b)=>a[1].localeCompare(b[1]));
+  opts($('pvSec'), list.map(([i,n])=>[i,n+' ('+i+')']));
+  if (m.has(prev)) $('pvSec').value=prev; else if ($('fSec').value && m.has($('fSec').value)) $('pvSec').value=$('fSec').value;
+  const pr=rows.filter(r=>r.id===$('pvSec').value).sort((a,b)=>a.date<b.date?-1:1);
+  draw('cPV',{data:{labels:pr.map(r=>showDate(r.date)),datasets:[
+    {type:'bar',label:'Volume (shares)',data:pr.map(r=>r.vol),backgroundColor:cssv('--c7'),yAxisID:'y1',order:2},
+    {type:'line',label:'Close price (Rs)',data:pr.map(r=>r.close),borderColor:cssv('--c1'),backgroundColor:cssv('--c1'),pointRadius:pr.length>60?0:3,yAxisID:'y',order:1}]},
+    options:{...base,interaction:{mode:'index',intersect:false},scales:{y:{position:'left',title:{display:true,text:'Price (Rs)'},ticks:{callback:nfmt}},
+      y1:{position:'right',grid:{drawOnChartArea:false},title:{display:true,text:'Volume'},ticks:{callback:nfmt,maxTicksLimit:5}},x:{ticks:{maxTicksLimit:10}}}}});
+
+  // flagged table
+  const fl=rows.filter(r=>r.flag).sort((a,b)=>a.date<b.date?1:-1);
+  $('flagBox').innerHTML = fl.length ? `<table><thead><tr><th>Date</th><th>Security</th><th>Sector</th><th class="n">Close (Rs)</th><th class="n">Change %</th><th class="n">Volume</th><th class="n">Vol vs avg</th><th class="n">Turnover (Rs Cr)</th></tr></thead><tbody>`+
+    fl.map(r=>`<tr><td>${showDate(r.date)}</td><td>${esc(r.name)} (${esc(r.id)})</td><td>${esc(r.sector)}</td><td class="n">${IN2(r.close)}</td><td class="n">${IN2(r.chg)}</td><td class="n">${IN(r.vol)}</td><td class="n">${IN2(r.vrel)}</td><td class="n">${IN2(r.turn)}</td></tr>`).join('')+`</tbody></table>` : '<div class="empty">No flagged rows for these filters.</div>';
+}
+const esc = s => String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+['fFrom','fTo','fSec','pvSec'].forEach(i=>$(i).addEventListener('change',render));
+$('fSector').addEventListener('change',()=>{fillSecurities();render();});
+$('syncBtn').addEventListener('click',sync);
+$('fileBtn').addEventListener('click',()=>$('file').click());
+$('file').addEventListener('change',async e=>{
+  const f=e.target.files[0]; if(!f) return;
+  try{ loadWorkbook(await f.arrayBuffer(),'array','File: '+f.name); }catch(err){ setStatus('Could not read file: '+err.message,true); }
+  e.target.value='';
+});
+$('auto').addEventListener('change',e=>{
+  clearInterval(timer); if(e.target.checked){ timer=setInterval(sync,120000); sync(); }
+});
+sync();
+</script>
+</body>
+</html>
